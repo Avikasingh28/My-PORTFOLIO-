@@ -1,0 +1,164 @@
+# Simple Library Book Issue Management System
+import csv
+import os
+from datetime import datetime, timedelta
+
+LOAN_DAYS = 14
+FINE_PER_DAY = 2
+MAX_BOOKS = 3
+FILE = "issues.csv"
+
+# Book catalogue: book_id -> [title, total copies]
+books = {
+    "B001": ["Introduction to Algorithms", 3],
+    "B002": ["Data Structures in C", 4],
+    "B003": ["Engineering Mathematics", 5],
+    "B004": ["Digital Logic Design", 3],
+    "B005": ["Python Crash Course", 3],
+    "B006": ["Clean Code", 2],
+}
+
+issues = []  # each issue is a dictionary
+
+
+def load_issues():
+    if not os.path.exists(FILE):
+        return
+    with open(FILE, newline="") as f:
+        for row in csv.DictReader(f):
+            issues.append(row)
+
+
+def save_issues():
+    fields = ["member_id", "book_id", "issue_date", "due_date", "return_date", "fine"]
+    with open(FILE, "w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(issues)
+
+
+def read_date(prompt):
+    while True:
+        try:
+            return datetime.strptime(input(prompt).strip(), "%Y-%m-%d").date()
+        except ValueError:
+            print("Invalid date. Use YYYY-MM-DD (example: 2026-11-30).")
+
+
+def copies_available(book_id):
+    active = 0
+    for i in issues:
+        if i["book_id"] == book_id and i["return_date"] == "":
+            active += 1
+    return books[book_id][1] - active
+
+
+def issue_book():
+    member = input("Member ID: ").strip().upper()
+    book_id = input("Book ID: ").strip().upper()
+    if book_id not in books:
+        print("Book not found.")
+        return
+    held = [i["book_id"] for i in issues if i["member_id"] == member and i["return_date"] == ""]
+    if len(held) >= MAX_BOOKS:
+        print("Limit reached: only", MAX_BOOKS, "books allowed per member.")
+        return
+    if book_id in held:
+        print("Member already has this book.")
+        return
+    if copies_available(book_id) == 0:
+        print("No copies available.")
+        return
+    issue_date = read_date("Issue date (YYYY-MM-DD): ")
+    due_date = issue_date + timedelta(days=LOAN_DAYS)
+    issues.append({"member_id": member, "book_id": book_id,
+                   "issue_date": str(issue_date), "due_date": str(due_date),
+                   "return_date": "", "fine": "0"})
+    save_issues()
+    print("Book issued. Due date:", due_date)
+
+
+def return_book():
+    member = input("Member ID: ").strip().upper()
+    book_id = input("Book ID: ").strip().upper()
+    for i in issues:
+        if i["member_id"] == member and i["book_id"] == book_id and i["return_date"] == "":
+            return_date = read_date("Return date (YYYY-MM-DD): ")
+            issue_date = datetime.strptime(i["issue_date"], "%Y-%m-%d").date()
+            due_date = datetime.strptime(i["due_date"], "%Y-%m-%d").date()
+            if return_date < issue_date:
+                print("Return date cannot be before issue date.")
+                return
+            late_days = (return_date - due_date).days
+            fine = max(0, late_days * FINE_PER_DAY)
+            i["return_date"] = str(return_date)
+            i["fine"] = str(fine)
+            save_issues()
+            print("Book returned. Fine: Rs.", fine)
+            return
+    print("No active issue found for this member and book.")
+
+
+def view_catalogue():
+    print("\nID     Title                         Available/Total")
+    print("-" * 52)
+    for book_id in books:
+        title, total = books[book_id]
+        print(f"{book_id:<6} {title:<29} {copies_available(book_id)}/{total}")
+
+
+def report():
+    if len(issues) == 0:
+        print("No records yet.")
+        return
+    counts = {b: 0 for b in books}
+    for i in issues:
+        counts[i["book_id"]] += 1
+    print("\n--- REPORT ---")
+    print("Total issues:", len(issues))
+    print("\nBook                          Issues  Decision")
+    for book_id in books:
+        c = counts[book_id]
+        if c >= 9:
+            decision = "ADD COPIES"
+        elif c <= 2:
+            decision = "REVIEW"
+        else:
+            decision = "KEEP"
+        print(f"{books[book_id][0]:<29} {c:<7} {decision}")
+
+    latest = max(datetime.strptime(i["issue_date"], "%Y-%m-%d").date() for i in issues)
+    print("\nOverdue books (as of", latest, "):")
+    found = False
+    for i in issues:
+        due = datetime.strptime(i["due_date"], "%Y-%m-%d").date()
+        if i["return_date"] == "" and latest > due:
+            days = (latest - due).days
+            print(f"  {i['member_id']} - {books[i['book_id']][0]} - {days} days late, fine Rs. {days * FINE_PER_DAY}")
+            found = True
+    if not found:
+        print("  None")
+
+
+load_issues()
+while True:
+    print("\n===== LIBRARY SYSTEM =====")
+    print("1. Issue a book")
+    print("2. Return a book")
+    print("3. View catalogue")
+    print("4. Report")
+    print("5. Exit")
+    choice = input("Choose (1-5): ").strip()
+    if choice == "1":
+        issue_book()
+    elif choice == "2":
+        return_book()
+    elif choice == "3":
+        view_catalogue()
+    elif choice == "4":
+        report()
+    elif choice == "5":
+        print("Goodbye.")
+        break
+    else:
+        print("Invalid choice. Enter 1-5.")
